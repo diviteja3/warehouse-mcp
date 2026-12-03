@@ -136,8 +136,16 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
     return server
 
 
+def run_server(server: MCPServer, settings: Settings) -> None:
+    if settings.transport == "streamable-http":
+        server.run("streamable-http", host=settings.host, port=settings.port)
+    else:
+        server.run("stdio")
+
+
 def main() -> None:
-    create_server(Settings.from_env()).run("stdio")
+    settings = Settings.from_env()
+    run_server(create_server(settings), settings)
 
 
 if __name__ == "__main__":
