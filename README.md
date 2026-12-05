@@ -98,6 +98,8 @@ Claude Desktop, Cursor, VS Code and other MCP clients use the same shape:
 | `WAREHOUSE_PII_COLUMNS` | built-in list | Extra column-name patterns to mask, added to the defaults (`email`, `phone`, `ssn`, `full_name`, `address`, …) |
 | `WAREHOUSE_ROW_FILTERS` | none | JSON object of row-level filters, for example `{"customers": "region = 'EU'", "sales.orders": "tenant_id = 42"}`. A bare table name matches that table in every schema. Checked at startup. |
 | `WAREHOUSE_MAX_PLAN_COST` | off | Reject queries whose `EXPLAIN` total cost exceeds this number, before running them. PostgreSQL only; ignored on other databases. |
+| `WAREHOUSE_TRANSPORT` | `stdio` | `stdio`, or `streamable-http` to serve MCP over HTTP at `/mcp` |
+| `WAREHOUSE_HOST` / `WAREHOUSE_PORT` | `127.0.0.1` / `8000` | Bind address for `streamable-http`. The HTTP transport has **no authentication yet**: keep it on loopback or behind an authenticating reverse proxy. |
 | `WAREHOUSE_AUDIT_LOG` | `warehouse_audit.jsonl` | Empty string disables it |
 
 **In production, also connect as a role with only `SELECT` grants.** This server is defense in depth, not a replacement for database permissions.
@@ -128,4 +130,5 @@ There are 70+ tests: guard attack cases, row-filter bypass attempts, PII tracing
 - [x] Per-table row-level filters (for example `region = 'EU'` for an EU-only agent)
 - [x] Query cost estimate from `EXPLAIN` before execution, rejecting queries over a cost threshold (PostgreSQL)
 - [x] OpenTelemetry spans per tool call (`pip install ".[otel]"`; configure an exporter in your own process or with `opentelemetry-instrument`)
-- [ ] Streamable HTTP transport with OAuth for shared deployments
+- [x] Streamable HTTP transport (`WAREHOUSE_TRANSPORT=streamable-http`)
+- [ ] OAuth for the HTTP transport, for shared deployments

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 from warehouse_mcp.masking import DEFAULT_PII_COLUMNS
 
+TRANSPORTS = ("stdio", "streamable-http")
+
 
 def _csv(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
@@ -21,6 +23,9 @@ class Settings:
     audit_log: str | None = "warehouse_audit.jsonl"
     row_filters: dict[str, str] | None = None  # {"table" or "schema.table": "SQL predicate"}
     max_plan_cost: float | None = None  # reject queries whose planner cost exceeds this (PostgreSQL)
+    transport: str = "stdio"  # "stdio" or "streamable-http"
+    host: str = "127.0.0.1"  # streamable-http only
+    port: int = 8000  # streamable-http only
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -48,6 +53,15 @@ class Settings:
                 raise SystemExit("WAREHOUSE_MAX_PLAN_COST must be a number") from None
             if max_plan_cost <= 0:
                 raise SystemExit("WAREHOUSE_MAX_PLAN_COST must be greater than 0")
+        transport = os.getenv("WAREHOUSE_TRANSPORT", "stdio").strip().lower() or "stdio"
+        if transport not in TRANSPORTS:
+            raise SystemExit(f"WAREHOUSE_TRANSPORT must be one of: {', '.join(TRANSPORTS)}")
+        try:
+            port = int(os.getenv("WAREHOUSE_PORT", "8000"))
+        except ValueError:
+            raise SystemExit("WAREHOUSE_PORT must be an integer") from None
+        if not 1 <= port <= 65535:
+            raise SystemExit("WAREHOUSE_PORT must be between 1 and 65535")
         return cls(
             url=url,
             max_rows=int(os.getenv("WAREHOUSE_MAX_ROWS", "200")),
@@ -57,4 +71,7 @@ class Settings:
             audit_log=os.getenv("WAREHOUSE_AUDIT_LOG", "warehouse_audit.jsonl") or None,
             row_filters=row_filters,
             max_plan_cost=max_plan_cost,
+            transport=transport,
+            host=os.getenv("WAREHOUSE_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            port=port,
         )
