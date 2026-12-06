@@ -28,6 +28,14 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotent
 
 def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCPServer:
     wh = warehouse or Warehouse(settings.url, settings.statement_timeout_ms)
+    if not settings.allow_write_role:
+        writes = wh.check_read_only_role()
+        if writes:
+            raise SystemExit(
+                "Refusing to start: the Snowflake role can write ("
+                + "; ".join(writes[:5])
+                + "). Use a SELECT-only role, or set WAREHOUSE_ALLOW_WRITE_ROLE=1 to override."
+            )
     pii = PiiPolicy(settings.pii_columns)
     audit = AuditLog(settings.audit_log)
     row_filters = parse_row_filters(settings.row_filters or {}, wh.sqlglot_dialect)

@@ -26,6 +26,7 @@ class Settings:
     transport: str = "stdio"  # "stdio" or "streamable-http"
     host: str = "127.0.0.1"  # streamable-http only
     port: int = 8000  # streamable-http only
+    allow_write_role: bool = False  # Snowflake: start even if the role has write grants
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -74,4 +75,5 @@ class Settings:
             transport=transport,
             host=os.getenv("WAREHOUSE_HOST", "127.0.0.1").strip() or "127.0.0.1",
             port=port,
+            allow_write_role=os.getenv("WAREHOUSE_ALLOW_WRITE_ROLE", "").strip().lower() in ("1", "true", "yes"),
         )

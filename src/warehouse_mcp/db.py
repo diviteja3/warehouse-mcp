@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,6 +62,38 @@ def session_statements(dialect: str, timeout_ms: int) -> list[str]:
     return []
 
 
+WRITE_PRIVILEGES = frozenset(
+    {"INSERT", "UPDATE", "DELETE", "TRUNCATE", "OWNERSHIP", "CREATE TABLE", "CREATE VIEW", "CREATE SCHEMA", "ALL"}
+)
+
+
+def find_write_privileges(role: str, fetch_grants: Callable[[str], list[dict]]) -> list[str]:
+    """Walk a Snowflake role and the roles it inherits; list grants that allow writes.
+
+    `fetch_grants(role)` returns the rows of `SHOW GRANTS TO ROLE <role>` as dicts with
+    lower-case keys (privilege, granted_on, name).
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+    queue = [role]
+    while queue:
+        current = queue.pop()
+        if current.upper() in seen:
+            continue
+        seen.add(current.upper())
+        for row in fetch_grants(current):
+            privilege = str(row.get("privilege", "")).upper()
+            granted_on = str(row.get("granted_on", "")).upper()
+            name = str(row.get("name", ""))
+            if granted_on == "ROLE":
+                if privilege in ("USAGE", "OWNERSHIP") or privilege == "":
+                    queue.append(name)
+                continue
+            if privilege in WRITE_PRIVILEGES:
+                found.append(f"{privilege} on {granted_on} {name} (via role {current})")
+    return found
+
+
 def is_timeout_error(dialect: str, exc: Exception) -> bool:
     msg = str(exc).lower()
     if dialect == "sqlite":
@@ -89,6 +122,24 @@ class Warehouse:
             @event.listens_for(self.engine, "connect")
             def _read_only(dbapi_conn, _record):
                 dbapi_conn.execute("PRAGMA query_only = ON")
+
+    def check_read_only_role(self) -> list[str]:
+        """Snowflake has no read-only session mode, so inspect the current role's grants.
+
+        Returns a list of write-capable grants (empty means none found). Other dialects return [].
+        """
+        if self.dialect != "snowflake":
+            return []
+        with self.engine.connect() as conn:
+            role = conn.exec_driver_sql("SELECT CURRENT_ROLE()").scalar()
+
+            def fetch(name: str) -> list[dict]:
+                quoted = '"' + name.replace('"', '""') + '"'
+                res = conn.exec_driver_sql(f"SHOW GRANTS TO ROLE {quoted}")
+                keys = [k.lower() for k in res.keys()]
+                return [dict(zip(keys, row, strict=False)) for row in res.fetchall()]
+
+            return find_write_privileges(str(role), fetch)
 
     @property
     def sqlglot_dialect(self) -> str:
