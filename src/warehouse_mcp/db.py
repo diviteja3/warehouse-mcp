@@ -10,6 +10,10 @@
   so runaway queries stop at the server. Snowflake has no read-only session
   mode, so writes must be prevented with a SELECT-only role.
 
+- BigQuery: no read-only session mode either, so at startup the server asks
+  Google (`testIamPermissions` on the project) whether the credentials can write
+  tables or data, and refuses to start if they can.
+
 Use a database role with SELECT-only grants in production as well. Each layer
 assumes the others might fail.
 """
@@ -94,6 +98,30 @@ def find_write_privileges(role: str, fetch_grants: Callable[[str], list[dict]]) 
     return found
 
 
+BIGQUERY_WRITE_PERMISSIONS = (
+    "bigquery.tables.create",
+    "bigquery.tables.update",
+    "bigquery.tables.updateData",
+    "bigquery.tables.delete",
+    "bigquery.datasets.create",
+    "bigquery.datasets.update",
+    "bigquery.datasets.delete",
+    "bigquery.routines.create",
+    "bigquery.routines.update",
+)
+
+
+def find_bigquery_write_permissions(project: str, test_permissions: Callable[[str, list[str]], list[str]]) -> list[str]:
+    """List write permissions the credentials hold on a BigQuery project.
+
+    `test_permissions(project, permissions)` returns the subset that is granted
+    (the `permissions` field of the Resource Manager `testIamPermissions` response).
+    """
+    wanted = list(BIGQUERY_WRITE_PERMISSIONS)
+    granted = set(test_permissions(project, wanted))
+    return [f"{perm} on project {project}" for perm in wanted if perm in granted]
+
+
 def is_timeout_error(dialect: str, exc: Exception) -> bool:
     msg = str(exc).lower()
     if dialect == "sqlite":
@@ -124,10 +152,12 @@ class Warehouse:
                 dbapi_conn.execute("PRAGMA query_only = ON")
 
     def check_read_only_role(self) -> list[str]:
-        """Snowflake has no read-only session mode, so inspect the current role's grants.
+        """Snowflake and BigQuery have no read-only session mode, so inspect what the credentials can do.
 
         Returns a list of write-capable grants (empty means none found). Other dialects return [].
         """
+        if self.dialect == "bigquery":
+            return self._check_bigquery()
         if self.dialect != "snowflake":
             return []
         with self.engine.connect() as conn:
@@ -140,6 +170,22 @@ class Warehouse:
                 return [dict(zip(keys, row, strict=False)) for row in res.fetchall()]
 
             return find_write_privileges(str(role), fetch)
+
+    def _check_bigquery(self) -> list[str]:
+        raw = self.engine.raw_connection()
+        try:
+            client = raw.driver_connection._client  # google.cloud.bigquery.Client behind the DB-API connection
+            project = client.project
+
+            def test(proj: str, perms: list[str]) -> list[str]:
+                url = f"https://cloudresourcemanager.googleapis.com/v1/projects/{proj}:testIamPermissions"
+                resp = client._http.post(url, json={"permissions": perms})
+                resp.raise_for_status()
+                return list(resp.json().get("permissions", []))
+
+            return find_bigquery_write_permissions(project, test)
+        finally:
+            raw.close()
 
     @property
     def sqlglot_dialect(self) -> str:

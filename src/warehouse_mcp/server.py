@@ -32,9 +32,10 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
         writes = wh.check_read_only_role()
         if writes:
             raise SystemExit(
-                "Refusing to start: the Snowflake role can write ("
+                "Refusing to start: the credentials can write ("
                 + "; ".join(writes[:5])
-                + "). Use a SELECT-only role, or set WAREHOUSE_ALLOW_WRITE_ROLE=1 to override."
+                + "). Use a SELECT-only role (BigQuery: Data Viewer + Job User only), "
+                + "or set WAREHOUSE_ALLOW_WRITE_ROLE=1 to override."
             )
     pii = PiiPolicy(settings.pii_columns)
     audit = AuditLog(settings.audit_log)
