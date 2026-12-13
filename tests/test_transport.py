@@ -45,3 +45,16 @@ def test_run_server_dispatch():
     assert r.call == (("stdio",), {})
     run_server(r, Settings(url="sqlite://", transport="streamable-http", host="127.0.0.1", port=9000))
     assert r.call == (("streamable-http",), {"host": "127.0.0.1", "port": 9000})
+
+
+def test_auth_token_setting(monkeypatch):
+    _env(monkeypatch, WAREHOUSE_AUTH_TOKEN="  s3cret-token-value-123  ")
+    assert Settings.from_env().auth_token == "s3cret-token-value-123"
+    monkeypatch.delenv("WAREHOUSE_AUTH_TOKEN")
+    assert Settings.from_env().auth_token is None
+
+
+def test_short_auth_token_exits(monkeypatch):
+    _env(monkeypatch, WAREHOUSE_AUTH_TOKEN="short")
+    with pytest.raises(SystemExit):
+        Settings.from_env()

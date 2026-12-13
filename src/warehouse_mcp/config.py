@@ -26,6 +26,7 @@ class Settings:
     transport: str = "stdio"  # "stdio" or "streamable-http"
     host: str = "127.0.0.1"  # streamable-http only
     port: int = 8000  # streamable-http only
+    auth_token: str | None = None  # streamable-http only: require "Authorization: Bearer <token>"
     allow_write_role: bool = False  # Snowflake: start even if the role has write grants
 
     @classmethod
@@ -63,6 +64,9 @@ class Settings:
             raise SystemExit("WAREHOUSE_PORT must be an integer") from None
         if not 1 <= port <= 65535:
             raise SystemExit("WAREHOUSE_PORT must be between 1 and 65535")
+        auth_token = os.getenv("WAREHOUSE_AUTH_TOKEN", "").strip() or None
+        if auth_token and len(auth_token) < 16:
+            raise SystemExit("WAREHOUSE_AUTH_TOKEN must be at least 16 characters")
         return cls(
             url=url,
             max_rows=int(os.getenv("WAREHOUSE_MAX_ROWS", "200")),
@@ -75,5 +79,6 @@ class Settings:
             transport=transport,
             host=os.getenv("WAREHOUSE_HOST", "127.0.0.1").strip() or "127.0.0.1",
             port=port,
+            auth_token=auth_token,
             allow_write_role=os.getenv("WAREHOUSE_ALLOW_WRITE_ROLE", "").strip().lower() in ("1", "true", "yes"),
         )
