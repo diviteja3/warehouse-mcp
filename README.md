@@ -99,7 +99,8 @@ Claude Desktop, Cursor, VS Code and other MCP clients use the same shape:
 | `WAREHOUSE_ROW_FILTERS` | none | JSON object of row-level filters, for example `{"customers": "region = 'EU'", "sales.orders": "tenant_id = 42"}`. A bare table name matches that table in every schema. Checked at startup. |
 | `WAREHOUSE_MAX_PLAN_COST` | off | Reject queries whose `EXPLAIN` total cost exceeds this number, before running them. PostgreSQL only; ignored on other databases. |
 | `WAREHOUSE_TRANSPORT` | `stdio` | `stdio`, or `streamable-http` to serve MCP over HTTP at `/mcp` |
-| `WAREHOUSE_HOST` / `WAREHOUSE_PORT` | `127.0.0.1` / `8000` | Bind address for `streamable-http`. The HTTP transport has **no authentication yet**: keep it on loopback or behind an authenticating reverse proxy. |
+| `WAREHOUSE_HOST` / `WAREHOUSE_PORT` | `127.0.0.1` / `8000` | Bind address for `streamable-http`. Without `WAREHOUSE_AUTH_TOKEN` the HTTP transport has **no authentication**: keep it on loopback or behind an authenticating reverse proxy. |
+| `WAREHOUSE_AUTH_TOKEN` | none | Shared secret (16+ characters) for `streamable-http`. When set, requests need `Authorization: Bearer <token>` or get a 401. Compared in constant time. Not a substitute for OAuth with per-user identity. |
 | `WAREHOUSE_AUDIT_LOG` | `warehouse_audit.jsonl` | Empty string disables it |
 
 **In production, also connect as a role with only `SELECT` grants.** This server is defense in depth, not a replacement for database permissions.
@@ -132,4 +133,5 @@ There are 70+ tests: guard attack cases, row-filter bypass attempts, PII tracing
 - [x] Query cost estimate from `EXPLAIN` before execution, rejecting queries over a cost threshold (PostgreSQL)
 - [x] OpenTelemetry spans per tool call (`pip install ".[otel]"`; configure an exporter in your own process or with `opentelemetry-instrument`)
 - [x] Streamable HTTP transport (`WAREHOUSE_TRANSPORT=streamable-http`)
+- [x] Shared bearer token for the HTTP transport (`WAREHOUSE_AUTH_TOKEN`)
 - [ ] OAuth for the HTTP transport, for shared deployments
