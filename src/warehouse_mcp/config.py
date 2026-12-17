@@ -13,6 +13,17 @@ def _csv(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
+def _positive_int(name: str, default: str) -> int:
+    raw = os.getenv(name, default).strip() or default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise SystemExit(f"{name} must be an integer") from None
+    if value <= 0:
+        raise SystemExit(f"{name} must be greater than 0")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     url: str
@@ -69,8 +80,8 @@ class Settings:
             raise SystemExit("WAREHOUSE_AUTH_TOKEN must be at least 16 characters")
         return cls(
             url=url,
-            max_rows=int(os.getenv("WAREHOUSE_MAX_ROWS", "200")),
-            statement_timeout_ms=int(os.getenv("WAREHOUSE_TIMEOUT_MS", "5000")),
+            max_rows=_positive_int("WAREHOUSE_MAX_ROWS", "200"),
+            statement_timeout_ms=_positive_int("WAREHOUSE_TIMEOUT_MS", "5000"),
             allowed_schemas=frozenset(s.lower() for s in schemas) or None,
             pii_columns=DEFAULT_PII_COLUMNS + tuple(extra_pii),
             audit_log=os.getenv("WAREHOUSE_AUDIT_LOG", "warehouse_audit.jsonl") or None,
