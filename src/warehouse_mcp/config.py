@@ -38,6 +38,10 @@ class Settings:
     host: str = "127.0.0.1"  # streamable-http only
     port: int = 8000  # streamable-http only
     auth_token: str | None = None  # streamable-http only: require "Authorization: Bearer <token>"
+    oauth_issuer: str | None = None  # streamable-http only: validate OAuth access tokens (JWT) from this issuer
+    oauth_audience: str | None = None
+    oauth_jwks_url: str | None = None
+    oauth_scopes: tuple[str, ...] = ()
     allow_write_role: bool = False  # Snowflake: start even if the role has write grants
 
     @classmethod
@@ -78,6 +82,21 @@ class Settings:
         auth_token = os.getenv("WAREHOUSE_AUTH_TOKEN", "").strip() or None
         if auth_token and len(auth_token) < 16:
             raise SystemExit("WAREHOUSE_AUTH_TOKEN must be at least 16 characters")
+        oauth_issuer = os.getenv("WAREHOUSE_OAUTH_ISSUER", "").strip() or None
+        oauth_audience = os.getenv("WAREHOUSE_OAUTH_AUDIENCE", "").strip() or None
+        oauth_jwks_url = os.getenv("WAREHOUSE_OAUTH_JWKS_URL", "").strip() or None
+        if oauth_issuer or oauth_audience or oauth_jwks_url:
+            if not (oauth_issuer and oauth_audience and oauth_jwks_url):
+                raise SystemExit(
+                    "WAREHOUSE_OAUTH_ISSUER, WAREHOUSE_OAUTH_AUDIENCE and WAREHOUSE_OAUTH_JWKS_URL "
+                    "must all be set to enable OAuth"
+                )
+            if auth_token:
+                raise SystemExit("Set either WAREHOUSE_AUTH_TOKEN or the WAREHOUSE_OAUTH_* variables, not both")
+            if transport != "streamable-http":
+                raise SystemExit("WAREHOUSE_OAUTH_* requires WAREHOUSE_TRANSPORT=streamable-http")
+            if not oauth_jwks_url.startswith("https://"):
+                raise SystemExit("WAREHOUSE_OAUTH_JWKS_URL must be an https:// URL")
         return cls(
             url=url,
             max_rows=_positive_int("WAREHOUSE_MAX_ROWS", "200"),
@@ -91,5 +110,9 @@ class Settings:
             host=os.getenv("WAREHOUSE_HOST", "127.0.0.1").strip() or "127.0.0.1",
             port=port,
             auth_token=auth_token,
+            oauth_issuer=oauth_issuer,
+            oauth_audience=oauth_audience,
+            oauth_jwks_url=oauth_jwks_url,
+            oauth_scopes=tuple(_csv(os.getenv("WAREHOUSE_OAUTH_SCOPES"))),
             allow_write_role=os.getenv("WAREHOUSE_ALLOW_WRITE_ROLE", "").strip().lower() in ("1", "true", "yes"),
         )
