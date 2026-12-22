@@ -10,7 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from warehouse_mcp.audit import AuditLog
-from warehouse_mcp.auth import BearerTokenAuth
+from warehouse_mcp.auth import BearerTokenAuth, JWTAuth
 from warehouse_mcp.config import Settings
 from warehouse_mcp.db import QueryTimeout, Warehouse
 from warehouse_mcp.masking import PiiPolicy
@@ -148,10 +148,20 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
 
 def run_server(server: MCPServer, settings: Settings) -> None:
     if settings.transport == "streamable-http":
-        if settings.auth_token:
+        if settings.auth_token or settings.oauth_issuer:
             import uvicorn
 
-            app = BearerTokenAuth(server.streamable_http_app(host=settings.host), settings.auth_token)
+            inner = server.streamable_http_app(host=settings.host)
+            if settings.oauth_issuer:
+                app = JWTAuth(
+                    inner,
+                    jwks_url=settings.oauth_jwks_url,
+                    issuer=settings.oauth_issuer,
+                    audience=settings.oauth_audience,
+                    required_scopes=settings.oauth_scopes,
+                )
+            else:
+                app = BearerTokenAuth(inner, settings.auth_token)
             uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
         else:
             server.run("streamable-http", host=settings.host, port=settings.port)

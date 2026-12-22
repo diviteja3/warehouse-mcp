@@ -17,8 +17,9 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
+oauth = ["pyjwt[crypto]>=2.8", "uvicorn>=0.30"]
 otel = ["opentelemetry-api>=1.25"]
-dev = ["opentelemetry-sdk>=1.25", "pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+dev = ["pyjwt[crypto]>=2.8", "opentelemetry-sdk>=1.25", "pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
 
 [project.scripts]
 warehouse-mcp = "warehouse_mcp.server:main"
