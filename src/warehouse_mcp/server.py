@@ -5,12 +5,12 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from warehouse_mcp.audit import AuditLog
-from warehouse_mcp.auth import BearerTokenAuth, JWTAuth
+from warehouse_mcp.auth import BearerTokenAuth, JWTAuth, user_from_scope
 from warehouse_mcp.config import Settings
 from warehouse_mcp.db import QueryTimeout, Warehouse
 from warehouse_mcp.masking import PiiPolicy
@@ -42,36 +42,41 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
     audit = AuditLog(settings.audit_log)
     row_filters = parse_row_filters(settings.row_filters or {}, wh.sqlglot_dialect)
 
+    def record(ctx: Context, tool: str, **fields: Any) -> None:
+        request = ctx.request_context.request
+        user = user_from_scope(getattr(request, "scope", None))
+        audit.record(tool, **({"user": user} if user else {}), **fields)
+
     server = MCPServer(name="warehouse-mcp", version="0.1.0", instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ_ONLY)
     @traced("list_tables")
-    def list_tables() -> dict[str, Any]:
+    def list_tables(ctx: Context) -> dict[str, Any]:
         """List the tables and views you can query."""
         tables = wh.list_tables(settings.allowed_schemas)
-        audit.record("list_tables", status="ok", count=len(tables))
+        record(ctx, "list_tables", status="ok", count=len(tables))
         return {"tables": tables}
 
     @server.tool(annotations=READ_ONLY)
     @traced("describe_table")
-    def describe_table(table: str, schema: str | None = None) -> dict[str, Any]:
+    def describe_table(ctx: Context, table: str, schema: str | None = None) -> dict[str, Any]:
         """Columns, types, primary key and foreign keys for one table. Columns treated as PII are flagged."""
         if settings.allowed_schemas is not None and schema and schema.lower() not in settings.allowed_schemas:
-            audit.record("describe_table", status="rejected", table=table, schema=schema)
+            record(ctx, "describe_table", status="rejected", table=table, schema=schema)
             raise ToolError(f"Schema {schema!r} is not in the allowed list.")
         try:
             info = wh.describe_table(table, schema)
         except LookupError as exc:
-            audit.record("describe_table", status="not_found", table=table, schema=schema)
+            record(ctx, "describe_table", status="not_found", table=table, schema=schema)
             raise ToolError(str(exc)) from None
         for col in info["columns"]:
             col["pii_masked"] = pii.is_pii_column(col["name"])
-        audit.record("describe_table", status="ok", table=table, schema=schema)
+        record(ctx, "describe_table", status="ok", table=table, schema=schema)
         return info
 
     @server.tool(annotations=READ_ONLY)
     @traced("run_query")
-    def run_query(sql: str) -> dict[str, Any]:
+    def run_query(ctx: Context, sql: str) -> dict[str, Any]:
         """Run one read-only SELECT. Returns columns, rows (capped), whether the result was truncated,
         which columns were masked as PII, and which tables were narrowed by a row-level filter."""
         started = time.perf_counter()
@@ -85,7 +90,7 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
                 row_filters=row_filters,
             )
         except QueryRejected as exc:
-            audit.record("run_query", status="rejected", sql=sql, reason=str(exc))
+            record(ctx, "run_query", status="rejected", sql=sql, reason=str(exc))
             raise ToolError(f"Query rejected: {exc}") from None
 
         if settings.max_plan_cost is not None:
@@ -93,10 +98,11 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
                 est = wh.estimate(q.sql)
             except Exception as exc:
                 message = str(exc).splitlines()[0][:300]
-                audit.record("run_query", status="error", sql=sql, tables=q.tables, error=type(exc).__name__)
+                record(ctx, "run_query", status="error", sql=sql, tables=q.tables, error=type(exc).__name__)
                 raise ToolError(f"Database error: {message}") from None
             if est is not None and est.total_cost > settings.max_plan_cost:
-                audit.record(
+                record(
+                    ctx,
                     "run_query",
                     status="rejected",
                     sql=sql,
@@ -113,16 +119,17 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
         try:
             result = wh.run(q.sql, settings.max_rows)
         except QueryTimeout as exc:
-            audit.record("run_query", status="timeout", sql=sql, tables=q.tables)
+            record(ctx, "run_query", status="timeout", sql=sql, tables=q.tables)
             raise ToolError(str(exc)) from None
         except Exception as exc:  # database errors: report the class and first line only
             message = str(exc).splitlines()[0][:300]
-            audit.record("run_query", status="error", sql=sql, tables=q.tables, error=type(exc).__name__)
+            record(ctx, "run_query", status="error", sql=sql, tables=q.tables, error=type(exc).__name__)
             raise ToolError(f"Database error: {message}") from None
 
         rows, masked = pii.apply(result.columns, result.rows, q.pii_outputs)
         elapsed = round((time.perf_counter() - started) * 1000)
-        audit.record(
+        record(
+            ctx,
             "run_query",
             status="ok",
             sql=sql,
@@ -159,6 +166,7 @@ def run_server(server: MCPServer, settings: Settings) -> None:
                     issuer=settings.oauth_issuer,
                     audience=settings.oauth_audience,
                     required_scopes=settings.oauth_scopes,
+                    resource_url=settings.oauth_resource_url,
                 )
             else:
                 app = BearerTokenAuth(inner, settings.auth_token)
