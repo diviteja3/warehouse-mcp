@@ -41,6 +41,7 @@ class Settings:
     oauth_issuer: str | None = None  # streamable-http only: validate OAuth access tokens (JWT) from this issuer
     oauth_audience: str | None = None
     oauth_jwks_url: str | None = None
+    oauth_resource_url: str | None = None
     oauth_scopes: tuple[str, ...] = ()
     allow_write_role: bool = False  # Snowflake: start even if the role has write grants
 
@@ -97,6 +98,12 @@ class Settings:
                 raise SystemExit("WAREHOUSE_OAUTH_* requires WAREHOUSE_TRANSPORT=streamable-http")
             if not oauth_jwks_url.startswith("https://"):
                 raise SystemExit("WAREHOUSE_OAUTH_JWKS_URL must be an https:// URL")
+        oauth_resource = os.getenv("WAREHOUSE_OAUTH_RESOURCE_URL", "").strip() or None
+        if oauth_resource:
+            if not oauth_issuer:
+                raise SystemExit("WAREHOUSE_OAUTH_RESOURCE_URL requires the WAREHOUSE_OAUTH_* variables")
+            if not oauth_resource.startswith("https://"):
+                raise SystemExit("WAREHOUSE_OAUTH_RESOURCE_URL must be an https:// URL")
         return cls(
             url=url,
             max_rows=_positive_int("WAREHOUSE_MAX_ROWS", "200"),
@@ -113,6 +120,7 @@ class Settings:
             oauth_issuer=oauth_issuer,
             oauth_audience=oauth_audience,
             oauth_jwks_url=oauth_jwks_url,
+            oauth_resource_url=oauth_resource,
             oauth_scopes=tuple(_csv(os.getenv("WAREHOUSE_OAUTH_SCOPES"))),
             allow_write_role=os.getenv("WAREHOUSE_ALLOW_WRITE_ROLE", "").strip().lower() in ("1", "true", "yes"),
         )

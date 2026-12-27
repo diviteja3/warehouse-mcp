@@ -8,7 +8,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from warehouse_mcp.auth import JWTAuth
+from warehouse_mcp.auth import JWTAuth, user_from_scope
 from warehouse_mcp.config import Settings
 
 ISS, AUD = "https://idp.example.com/", "warehouse-mcp"
@@ -157,3 +157,115 @@ def test_run_server_wraps_app_with_jwt(monkeypatch):
         ),
     )
     assert isinstance(seen["app"], JWTAuth)
+
+
+RESOURCE = "https://mcp.example.com"
+
+
+def resource_client():
+    inner = Starlette(routes=[Route("/mcp", lambda r: PlainTextResponse("ok"), methods=["GET", "POST"])])
+    app = JWTAuth(inner, jwks_url="unused", issuer=ISS, audience=AUD, jwk_client=FakeJwks(), resource_url=RESOURCE)
+    return TestClient(app)
+
+
+def test_discovery_metadata_is_public():
+    r = resource_client().get("/.well-known/oauth-protected-resource")
+    assert r.status_code == 200
+    assert r.json() == {
+        "resource": RESOURCE,
+        "authorization_servers": [ISS],
+        "bearer_methods_supported": ["header"],
+    }
+
+
+def test_discovery_lists_scopes():
+    inner = Starlette()
+    app = JWTAuth(
+        inner,
+        jwks_url="x",
+        issuer=ISS,
+        audience=AUD,
+        jwk_client=FakeJwks(),
+        resource_url=RESOURCE,
+        required_scopes=("b", "a"),
+    )
+    assert app.metadata()["scopes_supported"] == ["a", "b"]
+
+
+def test_no_discovery_without_resource_url():
+    assert client().get("/.well-known/oauth-protected-resource").status_code == 401
+
+
+def test_401_points_at_metadata():
+    r = resource_client().get("/mcp")
+    assert r.status_code == 401
+    assert f'resource_metadata="{RESOURCE}/.well-known/oauth-protected-resource"' in r.headers["www-authenticate"]
+
+
+def test_401_without_resource_url_has_no_metadata_hint():
+    assert "resource_metadata" not in client().get("/mcp").headers["www-authenticate"]
+
+
+def test_subject_recorded_for_downstream():
+    seen = {}
+
+    def endpoint(request):
+        seen["user"] = user_from_scope(request.scope)
+        return PlainTextResponse("ok")
+
+    app = JWTAuth(
+        Starlette(routes=[Route("/mcp", endpoint)]), jwks_url="x", issuer=ISS, audience=AUD, jwk_client=FakeJwks()
+    )
+    assert get(TestClient(app), make_token(sub="alice@example.com")).status_code == 200
+    assert seen["user"] == "alice@example.com"
+
+
+def test_resource_url_settings(monkeypatch):
+    _env(monkeypatch, **OAUTH, WAREHOUSE_OAUTH_RESOURCE_URL=RESOURCE + "/")
+    assert Settings.from_env().oauth_resource_url == RESOURCE + "/"
+    _env(monkeypatch, **OAUTH, WAREHOUSE_OAUTH_RESOURCE_URL="http://mcp.example.com")
+    with pytest.raises(SystemExit, match="https"):
+        Settings.from_env()
+
+
+def test_resource_url_requires_oauth(monkeypatch):
+    _env(monkeypatch, WAREHOUSE_OAUTH_RESOURCE_URL=RESOURCE)
+    monkeypatch.delenv("WAREHOUSE_OAUTH_ISSUER", raising=False)
+    with pytest.raises(SystemExit, match="requires"):
+        Settings.from_env()
+
+
+def test_audit_log_records_user_over_real_http(make_server, read_audit, monkeypatch):
+    """Full path: JWT in, tool call over streamable HTTP, user in the audit line."""
+    import asyncio
+
+    import httpx2
+    from mcp import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    server = make_server()
+    inner = server.streamable_http_app(host="127.0.0.1")
+    app = JWTAuth(inner, jwks_url="x", issuer=ISS, audience=AUD, jwk_client=FakeJwks())
+
+    async def scenario():
+        async with inner.router.lifespan_context(inner):
+            transport = httpx2.ASGITransport(app=app)
+            http = httpx2.AsyncClient(
+                transport=transport,
+                base_url="http://127.0.0.1:8000",
+                headers={"Authorization": f"Bearer {make_token(sub='alice')}"},
+            )
+            async with http, Client(streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http)) as c:
+                await c.call_tool("list_tables", {})
+
+    asyncio.run(scenario())
+    entries = read_audit()
+    assert entries and entries[-1]["tool"] == "list_tables" and entries[-1]["user"] == "alice"
+
+
+async def test_no_user_field_without_http(make_server, read_audit):
+    from mcp import Client
+
+    async with Client(make_server()) as c:
+        await c.call_tool("list_tables", {})
+    assert "user" not in read_audit()[-1]

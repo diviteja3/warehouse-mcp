@@ -101,7 +101,8 @@ Claude Desktop, Cursor, VS Code and other MCP clients use the same shape:
 | `WAREHOUSE_TRANSPORT` | `stdio` | `stdio`, or `streamable-http` to serve MCP over HTTP at `/mcp` |
 | `WAREHOUSE_HOST` / `WAREHOUSE_PORT` | `127.0.0.1` / `8000` | Bind address for `streamable-http`. Without `WAREHOUSE_AUTH_TOKEN` the HTTP transport has **no authentication**: keep it on loopback or behind an authenticating reverse proxy. |
 | `WAREHOUSE_AUTH_TOKEN` | none | Shared secret (16+ characters) for `streamable-http`. When set, requests need `Authorization: Bearer <token>` or get a 401. Compared in constant time. Not a substitute for OAuth with per-user identity. |
-| `WAREHOUSE_OAUTH_ISSUER` / `WAREHOUSE_OAUTH_AUDIENCE` / `WAREHOUSE_OAUTH_JWKS_URL` | none | Validate OAuth 2.x access tokens (signed JWTs) on `streamable-http` instead of a shared secret; all three are required together, the JWKS URL must be `https://`, and it can't be combined with `WAREHOUSE_AUTH_TOKEN`. Needs `pip install ".[oauth]"`. Signature, `iss`, `aud` and `exp` are checked; `none` and HMAC algorithms are refused. The server validates tokens only: your identity provider issues them. Per-user identity is not yet written to the audit log. |
+| `WAREHOUSE_OAUTH_ISSUER` / `WAREHOUSE_OAUTH_AUDIENCE` / `WAREHOUSE_OAUTH_JWKS_URL` | none | Validate OAuth 2.x access tokens (signed JWTs) on `streamable-http` instead of a shared secret; all three are required together, the JWKS URL must be `https://`, and it can't be combined with `WAREHOUSE_AUTH_TOKEN`. Needs `pip install ".[oauth]"`. Signature, `iss`, `aud` and `exp` are checked; `none` and HMAC algorithms are refused. The server validates tokens only: your identity provider issues them. The token's `sub` claim is written to each audit entry as `user`. |
+| `WAREHOUSE_OAUTH_RESOURCE_URL` | none | Public `https://` URL of this server. When set, serves RFC 9728 metadata at `/.well-known/oauth-protected-resource` (naming the issuer) and adds `resource_metadata` to 401 challenges, so OAuth-aware MCP clients can discover where to get a token. Requires the `WAREHOUSE_OAUTH_*` variables. |
 | `WAREHOUSE_OAUTH_SCOPES` | none | Comma-separated scopes every token must carry (`scope` or `scp` claim) |
 | `WAREHOUSE_AUDIT_LOG` | `warehouse_audit.jsonl` | Empty string disables it |
 
@@ -137,4 +138,4 @@ There are 70+ tests: guard attack cases, row-filter bypass attempts, PII tracing
 - [x] Streamable HTTP transport (`WAREHOUSE_TRANSPORT=streamable-http`)
 - [x] Shared bearer token for the HTTP transport (`WAREHOUSE_AUTH_TOKEN`)
 - [x] OAuth access-token (JWT) validation for the HTTP transport (`WAREHOUSE_OAUTH_*`)
-- [ ] OAuth discovery metadata and per-user identity in the audit log
+- [x] OAuth discovery metadata (`WAREHOUSE_OAUTH_RESOURCE_URL`) and per-user identity in the audit log
