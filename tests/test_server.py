@@ -95,6 +95,14 @@ async def test_audit_never_contains_result_values(make_server, audit_path):
     assert '"rows": 50' in log
 
 
+async def test_audit_masks_pii_literals_in_sql(make_server, audit_path):
+    sql = "SELECT id FROM customers WHERE email = 'jo.smith@example.com' OR note = '123-45-6789'"
+    await call(make_server(), "run_query", {"sql": sql})
+    log = audit_path.read_text()
+    assert "jo.smith@example.com" not in log and "123-45-6789" not in log
+    assert "j***@example.com" in log and "***-**-6789" in log
+
+
 async def test_database_error_is_clean(make_server):
     result = await call(make_server(), "run_query", {"sql": "SELECT no_such_column FROM orders"})
     assert result.is_error and result.content[0].text.startswith("Error executing tool run_query: Database error:")

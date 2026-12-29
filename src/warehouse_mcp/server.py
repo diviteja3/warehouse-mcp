@@ -45,6 +45,10 @@ def create_server(settings: Settings, warehouse: Warehouse | None = None) -> MCP
     def record(ctx: Context, tool: str, **fields: Any) -> None:
         request = ctx.request_context.request
         user = user_from_scope(getattr(request, "scope", None))
+        # Agents put literals in their SQL (WHERE email = 'a@b.co'); keep those out of the log.
+        for key in ("sql", "reason"):
+            if isinstance(fields.get(key), str):
+                fields[key] = pii.mask_text(fields[key])
         audit.record(tool, **({"user": user} if user else {}), **fields)
 
     server = MCPServer(name="warehouse-mcp", version="0.1.0", instructions=INSTRUCTIONS)
