@@ -104,7 +104,7 @@ Claude Desktop, Cursor, VS Code and other MCP clients use the same shape:
 | `WAREHOUSE_OAUTH_ISSUER` / `WAREHOUSE_OAUTH_AUDIENCE` / `WAREHOUSE_OAUTH_JWKS_URL` | none | Validate OAuth 2.x access tokens (signed JWTs) on `streamable-http` instead of a shared secret; all three are required together, the JWKS URL must be `https://`, and it can't be combined with `WAREHOUSE_AUTH_TOKEN`. Needs `pip install ".[oauth]"`. Signature, `iss`, `aud` and `exp` are checked; `none` and HMAC algorithms are refused. The server validates tokens only: your identity provider issues them. The token's `sub` claim is written to each audit entry as `user`. |
 | `WAREHOUSE_OAUTH_RESOURCE_URL` | none | Public `https://` URL of this server. When set, serves RFC 9728 metadata at `/.well-known/oauth-protected-resource` (naming the issuer) and adds `resource_metadata` to 401 challenges, so OAuth-aware MCP clients can discover where to get a token. Requires the `WAREHOUSE_OAUTH_*` variables. |
 | `WAREHOUSE_OAUTH_SCOPES` | none | Comma-separated scopes every token must carry (`scope` or `scp` claim) |
-| `WAREHOUSE_AUDIT_LOG` | `warehouse_audit.jsonl` | Empty string disables it |
+| `WAREHOUSE_AUDIT_LOG` | `warehouse_audit.jsonl` | Empty string disables it. Logged SQL has emails, SSNs and card numbers in its literals masked the same way results are. |
 
 **In production, also connect as a role with only `SELECT` grants.** This server is defense in depth, not a replacement for database permissions.
 
